@@ -1,0 +1,16 @@
+:root {
+  font-family: "Manrope", "Segoe UI", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 10% 10%, rgba(15, 145, 145, 0.2), transparent 35%),
+    radial-gradient(circle at 80% 0%, rgba(242, 139, 0, 0.2), transparent 32%),
+    linear-gradient(180deg, #f4f8fb 0%, #eef4f7 100%);
+}
+
+#root {
+  min-height: 100vh;
+}
