@@ -1,0 +1,14 @@
+.codex
+.codex/
+**/.codex/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+backend/.env
+frontend/.env
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+.DS_Store
