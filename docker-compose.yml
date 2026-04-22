@@ -1,0 +1,38 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: calendar-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  backend:
+    build:
+      context: ./backend
+    container_name: calendar-backend
+    restart: unless-stopped
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+      MONGO_DB_NAME: calendar_app
+      CALENDAR_API_KEY: ${CALENDAR_API_KEY:-dev-api-key}
+      TZ: Asia/Dhaka
+      CORS_ORIGINS: "*"
+    depends_on:
+      - mongo
+    ports:
+      - "5000:5000"
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: calendar-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  mongo_data:
