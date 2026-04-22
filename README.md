@@ -20,16 +20,32 @@ Lightweight Google Calendar-style timeline service for bed-management integratio
 
 ## API Overview
 
-- `POST /api/v1/integration/slots` (API key required)
-- `PATCH /api/v1/integration/slots` (API key required)
-- `POST /api/v1/integration/slots/cancel` (API key required)
-- `POST /api/v1/manual/slots`
-- `PATCH /api/v1/manual/slots/{event_id}`
-- `POST /api/v1/manual/slots/{event_id}/cancel`
-- `GET /api/v1/slots?window_start=...&window_end=...`
-- `GET /api/v1/slots/{event_id}`
+- `POST /api/v1/calender/integration/slots` (API key required)
+- `PATCH /api/v1/calender/integration/slots` (API key required)
+- `POST /api/v1/calender/integration/slots/cancel` (API key required)
+- `POST /api/v1/calender/manual/slots`
+- `PATCH /api/v1/calender/manual/slots/{event_id}`
+- `POST /api/v1/calender/manual/slots/{event_id}/cancel`
+- `GET /api/v1/calender/slots?window_start=...&window_end=...`
+- `GET /api/v1/calender/slots/{event_id}`
+- `GET /api/v1/calender/contracts` (full backend request/response contract catalog)
 - `GET /health/live`
 - `GET /health/ready`
+
+## Request/Response Structures
+
+Use this endpoint to inspect backend request and response structures for all APIs:
+
+```bash
+curl http://localhost:5000/api/v1/calender/contracts
+```
+
+This contract catalog includes:
+- Endpoint-wise request body/query structure
+- Required vs optional fields
+- Response shapes
+- Error response shape and common error codes
+- Time policy (BDT/UTC behavior)
 
 ## Required Input Fields (timed slots)
 

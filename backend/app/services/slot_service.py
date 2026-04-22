@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 from bson import ObjectId
@@ -10,9 +10,27 @@ from pymongo.errors import DuplicateKeyError
 
 from app.db import get_db
 from app.errors import ApiError
-from app.time_utils import all_day_bounds, dt_to_iso, now_pair, parse_date_value, parse_datetime, to_utc_bdt
+from app.time_utils import BDT, all_day_bounds, dt_to_iso, now_pair, parse_date_value, parse_datetime, to_utc_bdt
 
 INACTIVE_STATUSES = {"cancelled", "canceled", "deleted"}
+
+
+def _utc_iso(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    else:
+        dt = dt.astimezone(UTC)
+    return dt.isoformat()
+
+
+def _bdt_iso(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(BDT).isoformat()
 
 
 def _coerce_optional_int(value: Any, field_name: str) -> int | None:
@@ -368,6 +386,14 @@ def _write_audit(
 
 
 def _serialize_slot(slot: dict[str, Any], include_raw: bool = False) -> dict[str, Any]:
+    start_utc = slot.get("start_at_utc") or slot.get("start_at_bdt")
+    end_utc = slot.get("end_at_utc") or slot.get("end_at_bdt")
+    expected_end_utc = slot.get("expected_end_at_utc") or slot.get("expected_end_at_bdt")
+    effective_end_utc = slot.get("effective_end_at_utc") or slot.get("effective_end_at_bdt")
+    created_utc = slot.get("created_at_utc") or slot.get("created_at_bdt")
+    updated_utc = slot.get("updated_at_utc") or slot.get("updated_at_bdt")
+    cancelled_utc = slot.get("cancelled_at_utc") or slot.get("cancelled_at_bdt")
+
     payload = {
         "event_id": slot.get("event_id"),
         "origin": slot.get("origin"),
@@ -386,23 +412,23 @@ def _serialize_slot(slot: dict[str, Any], include_raw: bool = False) -> dict[str
         "notes": slot.get("notes"),
         "extra_data": slot.get("extra_data"),
         "time": {
-            "start_time_utc": dt_to_iso(slot.get("start_at_utc")),
-            "start_time_bdt": dt_to_iso(slot.get("start_at_bdt")),
-            "end_time_utc": dt_to_iso(slot.get("end_at_utc")),
-            "end_time_bdt": dt_to_iso(slot.get("end_at_bdt")),
-            "expected_end_time_utc": dt_to_iso(slot.get("expected_end_at_utc")),
-            "expected_end_time_bdt": dt_to_iso(slot.get("expected_end_at_bdt")),
-            "effective_end_time_utc": dt_to_iso(slot.get("effective_end_at_utc")),
-            "effective_end_time_bdt": dt_to_iso(slot.get("effective_end_at_bdt")),
+            "start_time_utc": _utc_iso(start_utc),
+            "start_time_bdt": _bdt_iso(start_utc),
+            "end_time_utc": _utc_iso(end_utc),
+            "end_time_bdt": _bdt_iso(end_utc),
+            "expected_end_time_utc": _utc_iso(expected_end_utc),
+            "expected_end_time_bdt": _bdt_iso(expected_end_utc),
+            "effective_end_time_utc": _utc_iso(effective_end_utc),
+            "effective_end_time_bdt": _bdt_iso(effective_end_utc),
             "all_day_start_date": slot.get("all_day_start_date"),
             "all_day_end_date": slot.get("all_day_end_date"),
         },
-        "created_at_utc": dt_to_iso(slot.get("created_at_utc")),
-        "created_at_bdt": dt_to_iso(slot.get("created_at_bdt")),
-        "updated_at_utc": dt_to_iso(slot.get("updated_at_utc")),
-        "updated_at_bdt": dt_to_iso(slot.get("updated_at_bdt")),
-        "cancelled_at_utc": dt_to_iso(slot.get("cancelled_at_utc")),
-        "cancelled_at_bdt": dt_to_iso(slot.get("cancelled_at_bdt")),
+        "created_at_utc": _utc_iso(created_utc),
+        "created_at_bdt": _bdt_iso(created_utc),
+        "updated_at_utc": _utc_iso(updated_utc),
+        "updated_at_bdt": _bdt_iso(updated_utc),
+        "cancelled_at_utc": _utc_iso(cancelled_utc),
+        "cancelled_at_bdt": _bdt_iso(cancelled_utc),
     }
 
     if include_raw:

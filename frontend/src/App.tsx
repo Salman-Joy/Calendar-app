@@ -2,7 +2,7 @@ import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import interactionPlugin from "@fullcalendar/interaction";
 import timeGridPlugin from "@fullcalendar/timegrid";
-import type { DatesSetArg, EventContentArg } from "@fullcalendar/core";
+import type { DatesSetArg, DayCellContentArg, EventContentArg } from "@fullcalendar/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
@@ -13,6 +13,8 @@ import {
   fetchSlots,
   updateManualSlot,
 } from "./api";
+import DaySlotsModal from "./components/DaySlotsModal";
+import SlotDetailsModal from "./components/SlotDetailsModal";
 import type { ManualSlotPayload, SlotRecord } from "./types";
 
 type FilterState = {
@@ -100,38 +102,101 @@ function toOptionalString(value: string): string | undefined {
   return normalized ? normalized : undefined;
 }
 
-function statusColor(slot: SlotRecord): string {
-  if (slot.is_cancelled) {
-    return "#e11d48";
+function toDateTimeLocalValue(value: string | null | undefined): string {
+  if (!value) {
+    return "";
   }
 
-  const status = slot.status.toLowerCase();
-  if (status.includes("progress")) {
-    return "#0284c7";
+  const normalized = value.trim();
+  const directMatch = normalized.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/);
+  if (directMatch) {
+    return directMatch[1];
   }
-  if (status.includes("complete")) {
-    return "#0f766e";
+
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return "";
   }
-  if (status.includes("hold") || status.includes("pause")) {
-    return "#ca8a04";
+
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+}
+
+function statusColor(slot: SlotRecord): string {
+  if (slot.is_cancelled) {
+    return "#1d4ed8";
   }
 
   return "#1d4ed8";
 }
 
-function formatDhaka(dt: string | null): string {
-  if (!dt) {
-    return "-";
+function dateKeyInBdt(value: string | Date): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) {
+    return "";
   }
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Dhaka",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function formatDhakaDate(value: Date): string {
   return new Intl.DateTimeFormat("en-BD", {
     timeZone: "Asia/Dhaka",
     year: "numeric",
     month: "short",
     day: "2-digit",
+    weekday: "long",
+  }).format(value);
+}
+
+function formatDhakaTime(dt: string | null): string {
+  if (!dt) {
+    return "-";
+  }
+  return new Intl.DateTimeFormat("en-BD", {
+    timeZone: "Asia/Dhaka",
     hour: "2-digit",
     minute: "2-digit",
     hour12: true,
   }).format(new Date(dt));
+}
+
+function formatEventRangeBdt(slot: SlotRecord): string {
+  const start = formatDhakaTime(slot.time.start_time_bdt);
+  const end = formatDhakaTime(slot.time.effective_end_time_bdt);
+  if (start === "-" || end === "-") {
+    return "BDT";
+  }
+  return `${start} - ${end}`;
+}
+
+function formatTimelineBdt(slot: SlotRecord): string {
+  const startRaw = slot.time.start_time_bdt;
+  const endRaw = slot.time.effective_end_time_bdt;
+  if (!startRaw || !endRaw) {
+    return "-";
+  }
+
+  const startDate = new Date(startRaw);
+  const endDate = new Date(endRaw);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+    return "-";
+  }
+
+  const dateLabel = new Intl.DateTimeFormat("en-BD", {
+    timeZone: "Asia/Dhaka",
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+  }).format(startDate);
+
+  const startTime = formatDhakaTime(startRaw);
+  const endTime = formatDhakaTime(endRaw);
+  return `${dateLabel}, ${startTime} - ${endTime}`;
 }
 
 function buildManualPayload(form: SlotFormState): ManualSlotPayload {
@@ -228,9 +293,9 @@ function mapSlotToForm(slot: SlotRecord): SlotFormState {
     isAllDay: slot.is_all_day,
     allDayStartDate: slot.time.all_day_start_date ?? "",
     allDayEndDate: slot.time.all_day_end_date ?? "",
-    startTime: slot.time.start_time_bdt ?? "",
-    endTime: slot.time.end_time_bdt ?? "",
-    expectedEndTime: slot.time.expected_end_time_bdt ?? "",
+    startTime: toDateTimeLocalValue(slot.time.start_time_bdt),
+    endTime: toDateTimeLocalValue(slot.time.end_time_bdt),
+    expectedEndTime: toDateTimeLocalValue(slot.time.expected_end_time_bdt),
   };
 }
 
@@ -238,12 +303,16 @@ export default function App() {
   const [slots, setSlots] = useState<SlotRecord[]>([]);
   const [windowStart, setWindowStart] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
+  const [currentView, setCurrentView] = useState("dayGridMonth");
   const [filters, setFilters] = useState<FilterState>(INITIAL_FILTERS);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [selectedSlot, setSelectedSlot] = useState<SlotRecord | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [daySlotsModalOpen, setDaySlotsModalOpen] = useState(false);
+  const [daySlotsModalDateLabel, setDaySlotsModalDateLabel] = useState("");
+  const [daySlotsModalItems, setDaySlotsModalItems] = useState<SlotRecord[]>([]);
 
   const [formOpen, setFormOpen] = useState(false);
   const [formState, setFormState] = useState<SlotFormState>(INITIAL_FORM);
@@ -278,9 +347,8 @@ export default function App() {
     }
   }, [filters, windowEnd, windowStart]);
 
-  const calendarEvents = useMemo(
-    () =>
-      slots.map((slot) => ({
+  const { calendarEvents, overflowCountByDate } = useMemo(() => {
+    const toEvent = (slot: SlotRecord) => ({
         id: slot.event_id,
         title: slot.patient?.label || "Unnamed Patient",
         start: slot.time.start_time_bdt,
@@ -288,22 +356,58 @@ export default function App() {
         allDay: slot.is_all_day,
         backgroundColor: statusColor(slot),
         borderColor: statusColor(slot),
-        textColor: "#0f172a",
+        textColor: "#ffffff",
         extendedProps: {
           patientLabel: slot.patient?.label ?? "Unknown",
           bedLabel: slot.bed?.label ?? "Unknown Bed",
+          protocolLabel: slot.protocol?.label ?? "-",
+          timeRangeBdt: formatEventRangeBdt(slot),
           status: slot.status,
         },
-      })),
-    [slots],
-  );
+      });
+
+    if (currentView !== "dayGridMonth") {
+      return {
+        calendarEvents: slots.map(toEvent),
+        overflowCountByDate: {} as Record<string, number>,
+      };
+    }
+
+    const grouped = new Map<string, SlotRecord[]>();
+    for (const slot of slots) {
+      const key = dateKeyInBdt(slot.time.start_time_bdt);
+      const list = grouped.get(key) ?? [];
+      list.push(slot);
+      grouped.set(key, list);
+    }
+
+    const events: ReturnType<typeof toEvent>[] = [];
+    const overflow: Record<string, number> = {};
+
+    for (const [dateKey, list] of grouped.entries()) {
+      list.sort(
+        (left, right) =>
+          new Date(left.time.start_time_bdt).getTime() - new Date(right.time.start_time_bdt).getTime(),
+      );
+
+      const visible = list.slice(0, 2);
+      const hiddenCount = Math.max(list.length - 2, 0);
+      if (hiddenCount > 0) {
+        overflow[dateKey] = hiddenCount;
+      }
+      events.push(...visible.map(toEvent));
+    }
+
+    return { calendarEvents: events, overflowCountByDate: overflow };
+  }, [currentView, slots]);
 
   const handleDatesSet = useCallback(
     (arg: DatesSetArg) => {
       setWindowStart(arg.startStr);
       setWindowEnd(arg.endStr);
+      setCurrentView(arg.view.type);
     },
-    [setWindowStart, setWindowEnd],
+    [setCurrentView, setWindowStart, setWindowEnd],
   );
 
   const handleRefresh = useCallback(async () => {
@@ -368,8 +472,79 @@ export default function App() {
     }
   };
 
+  const openDaySlotsModalForDate = useCallback(
+    (date: Date) => {
+      const dateKey = dateKeyInBdt(date);
+      const items = slots
+        .filter((slot) => dateKeyInBdt(slot.time.start_time_bdt) === dateKey)
+        .sort((a, b) => {
+          const left = new Date(a.time.start_time_bdt).getTime();
+          const right = new Date(b.time.start_time_bdt).getTime();
+          return left - right;
+        });
+
+      setDaySlotsModalDateLabel(formatDhakaDate(date));
+      setDaySlotsModalItems(items);
+      setDaySlotsModalOpen(true);
+    },
+    [slots],
+  );
+
+  const handleDateClick = useCallback(
+    (arg: { date: Date; view: { type: string } }) => {
+      if (arg.view.type !== "dayGridMonth") {
+        return;
+      }
+      openDaySlotsModalForDate(arg.date);
+    },
+    [openDaySlotsModalForDate],
+  );
+
+  const handleMoreLinkClick = useCallback(
+    (arg: { date?: Date }) => {
+      const date = arg.date ?? (windowStart ? new Date(windowStart) : new Date());
+      openDaySlotsModalForDate(date);
+      return "none";
+    },
+    [openDaySlotsModalForDate, windowStart],
+  );
+
+  const handleDaySlotItemClick = async (eventId: string) => {
+    setDaySlotsModalOpen(false);
+    await handleEventClick(eventId);
+  };
+
+  const renderDayCellContent = (arg: DayCellContentArg) => {
+    const dateKey = dateKeyInBdt(arg.date);
+    const hiddenCount = overflowCountByDate[dateKey] ?? 0;
+    const showMore = currentView === "dayGridMonth" && hiddenCount > 0;
+
+    return (
+      <div className="daycell-content">
+        <span>{arg.dayNumberText}</span>
+        {showMore ? (
+          <button
+            type="button"
+            className="daycell-more-btn"
+            onClick={(event) => {
+              event.stopPropagation();
+              openDaySlotsModalForDate(arg.date);
+            }}
+          >
+            +{hiddenCount} more
+          </button>
+        ) : null}
+      </div>
+    );
+  };
+
   const handleCancelSelected = async () => {
     if (!selectedSlot || selectedSlot.origin !== "manual") {
+      return;
+    }
+
+    const confirmed = window.confirm("Are you sure you want to cancel the slot?");
+    if (!confirmed) {
       return;
     }
 
@@ -462,6 +637,24 @@ export default function App() {
           }}
           timeZone="Asia/Dhaka"
           datesSet={handleDatesSet}
+          dayCellContent={renderDayCellContent}
+          dateClick={handleDateClick}
+          moreLinkClick={handleMoreLinkClick}
+          eventMaxStack={3}
+          slotEventOverlap={false}
+          views={{
+            dayGridMonth: {
+              dayMaxEvents: 2,
+            },
+            timeGridWeek: {
+              eventMaxStack: 4,
+              slotEventOverlap: false,
+            },
+            timeGridDay: {
+              eventMaxStack: 4,
+              slotEventOverlap: false,
+            },
+          }}
           events={calendarEvents}
           eventClick={(arg) => {
             void handleEventClick(arg.event.id);
@@ -470,6 +663,7 @@ export default function App() {
             <div className="event-card">
               <div className="event-title">{arg.event.extendedProps.patientLabel as string}</div>
               <div className="event-meta">{arg.event.extendedProps.bedLabel as string}</div>
+              <div className="event-meta">{arg.event.extendedProps.timeRangeBdt as string}</div>
             </div>
           )}
           height="auto"
@@ -477,46 +671,26 @@ export default function App() {
         />
       </section>
 
-      {detailOpen && selectedSlot ? (
-        <div className="overlay" role="presentation" onClick={() => setDetailOpen(false)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>Slot Details</h2>
-              <button className="btn btn-secondary" onClick={() => setDetailOpen(false)} type="button">
-                Close
-              </button>
-            </div>
+      <DaySlotsModal
+        open={daySlotsModalOpen}
+        dateLabel={daySlotsModalDateLabel}
+        items={daySlotsModalItems}
+        onClose={() => setDaySlotsModalOpen(false)}
+        onSelectSlot={(eventId) => {
+          void handleDaySlotItemClick(eventId);
+        }}
+        formatEventRangeBdt={formatEventRangeBdt}
+      />
 
-            <div className="details-grid">
-              <div><strong>Origin:</strong> {selectedSlot.origin}</div>
-              <div><strong>Status:</strong> {selectedSlot.status}</div>
-              <div><strong>Patient:</strong> {selectedSlot.patient?.label ?? "-"}</div>
-              <div><strong>Bed:</strong> {selectedSlot.bed?.label ?? "-"}</div>
-              <div><strong>Nurse:</strong> {selectedSlot.nurse?.label ?? "-"}</div>
-              <div><strong>Doctor:</strong> {selectedSlot.doctor?.label ?? "-"}</div>
-              <div><strong>Protocol:</strong> {selectedSlot.protocol?.label ?? "-"}</div>
-              <div><strong>Cycle:</strong> {selectedSlot.cycle_number ?? "-"}</div>
-              <div><strong>Day:</strong> {selectedSlot.day_number ?? "-"}</div>
-              <div><strong>Start (BDT):</strong> {formatDhaka(selectedSlot.time.start_time_bdt)}</div>
-              <div><strong>End (BDT):</strong> {formatDhaka(selectedSlot.time.effective_end_time_bdt)}</div>
-              <div><strong>Start (UTC):</strong> {selectedSlot.time.start_time_utc}</div>
-              <div><strong>End (UTC):</strong> {selectedSlot.time.effective_end_time_utc}</div>
-              <div><strong>Notes:</strong> {selectedSlot.notes || "-"}</div>
-            </div>
-
-            {selectedSlot.origin === "manual" ? (
-              <div className="modal-actions">
-                <button className="btn btn-secondary" type="button" onClick={openEditFormFromSelected}>
-                  Edit
-                </button>
-                <button className="btn btn-danger" type="button" disabled={submitting} onClick={handleCancelSelected}>
-                  Cancel Slot
-                </button>
-              </div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+      <SlotDetailsModal
+        open={detailOpen}
+        slot={selectedSlot}
+        submitting={submitting}
+        onClose={() => setDetailOpen(false)}
+        onEdit={openEditFormFromSelected}
+        onCancel={handleCancelSelected}
+        formatTimelineBdt={formatTimelineBdt}
+      />
 
       {formOpen ? (
         <div className="overlay" role="presentation" onClick={() => setFormOpen(false)}>
@@ -642,26 +816,29 @@ export default function App() {
               ) : (
                 <>
                   <label>
-                    Start Time* (ISO)
+                    Start Time*
                     <input
-                      placeholder="2026-04-20T10:00:00"
+                      type="datetime-local"
+                      step="60"
                       value={formState.startTime}
                       onChange={(e) => setFormState((prev) => ({ ...prev, startTime: e.target.value }))}
                       required
                     />
                   </label>
                   <label>
-                    End Time (ISO)
+                    End Time
                     <input
-                      placeholder="2026-04-20T12:00:00"
+                      type="datetime-local"
+                      step="60"
                       value={formState.endTime}
                       onChange={(e) => setFormState((prev) => ({ ...prev, endTime: e.target.value }))}
                     />
                   </label>
                   <label>
-                    Expected End Time (ISO)
+                    Expected End Time
                     <input
-                      placeholder="2026-04-20T12:00:00"
+                      type="datetime-local"
+                      step="60"
                       value={formState.expectedEndTime}
                       onChange={(e) => setFormState((prev) => ({ ...prev, expectedEndTime: e.target.value }))}
                     />

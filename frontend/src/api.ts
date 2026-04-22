@@ -51,29 +51,29 @@ export async function fetchSlots(params: Record<string, string>): Promise<SlotLi
     }
   });
 
-  return request<SlotListResponse>(`/api/v1/slots?${searchParams.toString()}`);
+  return request<SlotListResponse>(`/api/v1/calender/slots?${searchParams.toString()}`);
 }
 
 export async function fetchSlotDetail(eventId: string): Promise<SlotDetailResponse> {
-  return request<SlotDetailResponse>(`/api/v1/slots/${eventId}`);
+  return request<SlotDetailResponse>(`/api/v1/calender/slots/${eventId}`);
 }
 
 export async function createManualSlot(payload: ManualSlotPayload): Promise<SlotDetailResponse> {
-  return request<SlotDetailResponse>("/api/v1/manual/slots", {
+  return request<SlotDetailResponse>("/api/v1/calender/manual/slots", {
     method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
 export async function updateManualSlot(eventId: string, payload: ManualSlotPayload): Promise<SlotDetailResponse> {
-  return request<SlotDetailResponse>(`/api/v1/manual/slots/${eventId}`, {
+  return request<SlotDetailResponse>(`/api/v1/calender/manual/slots/${eventId}`, {
     method: "PATCH",
     body: JSON.stringify(payload),
   });
 }
 
 export async function cancelManualSlot(eventId: string): Promise<SlotDetailResponse> {
-  return request<SlotDetailResponse>(`/api/v1/manual/slots/${eventId}/cancel`, {
+  return request<SlotDetailResponse>(`/api/v1/calender/manual/slots/${eventId}/cancel`, {
     method: "POST",
   });
 }
